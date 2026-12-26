@@ -87,19 +87,26 @@ def test_get_user_profile(monkeypatch):
     assert user_engagement_metrics.get_user_profile("foo") == {"login": "foo"}
 
 
-def test_get_user_repos(monkeypatch):
-    """
-    Test that get_user_repos correctly handles API pagination.
-    """
-    # Simulate 2 pages, then empty
-    responses = [[{"id": 1}, {"id": 2}]]
+@pytest.mark.parametrize(
+    "count, expected_pages", [(2, [1]), (101, [1, 2]), (200, [1, 2, 3])]
+)
+def test_get_user_repos(monkeypatch, count, expected_pages):
+    """Fetch successive pages until a short or empty page ends pagination."""
+    repos = [{"id": i} for i in range(count)]
+    requested = []
 
-    def safe_get(_url, **kwargs):
-        return MagicMock(json=lambda: responses.pop(0))
+    def safe_get(_url, *, params):
+        assert params["per_page"] == 100
+        page = params["page"]
+        assert page == expected_pages[len(requested)]
+        requested.append(page)
+        start = (page - 1) * 100
+        end = page * 100
+        return MagicMock(json=lambda: repos[start:end])
 
     monkeypatch.setattr(user_engagement_metrics, "safe_get", safe_get)
-    repos = user_engagement_metrics.get_user_repos("foo")
-    assert repos == [{"id": 1}, {"id": 2}]
+    assert user_engagement_metrics.get_user_repos("foo") == repos
+    assert requested == expected_pages
 
 
 def test_get_starred_repos_count_no_link(monkeypatch):
